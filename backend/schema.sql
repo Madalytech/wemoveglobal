@@ -1,0 +1,29 @@
+CREATE TABLE applications (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ reference CHAR(32) NOT NULL UNIQUE,
+ company VARCHAR(200) NOT NULL,
+ status ENUM('pending','under_review','approved','rejected') NOT NULL DEFAULT 'pending',
+ payload MEDIUMBLOB NOT NULL,
+ cnic_front MEDIUMBLOB NOT NULL,
+ cnic_back MEDIUMBLOB NOT NULL,
+ front_mime VARCHAR(30) NOT NULL,
+ back_mime VARCHAR(30) NOT NULL,
+ policy_version VARCHAR(100) NOT NULL,
+ policy_hash CHAR(64) NOT NULL,
+ accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX(status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE review_events (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ application_id BIGINT UNSIGNED NOT NULL,
+ old_status VARCHAR(30) NOT NULL,
+ new_status VARCHAR(30) NOT NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(application_id) REFERENCES applications(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE rate_limits (
+ bucket CHAR(64) PRIMARY KEY,
+ hits INT UNSIGNED NOT NULL,
+ expires_at BIGINT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
