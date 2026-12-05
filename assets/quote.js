@@ -11,6 +11,8 @@ form.addEventListener('submit',async e=>{
  const r=await fetch('api/quote.php',{method:'POST',body,credentials:'same-origin',cache:'no-store'});const data=await r.json();
  if(!r.ok||!data.ok)throw Error(data.message||'Unable to submit. Please try again.');
  form.reset();show('success','Thank you! Your request has been received. Reference: '+data.reference);
+ const dialog=document.querySelector('#quote-success-dialog');
+ if(dialog&&typeof dialog.showModal==='function'){document.querySelector('#quote-success-reference').textContent=data.reference;try{dialog.showModal();}catch{ /* Inline success remains available. */ }}
  }catch(err){show('error',err.message||'Unable to submit. Please retry.');}
  finally{busy=false;button.textContent='Request a quote →';grecaptcha.reset(widget);ready();}
 });
