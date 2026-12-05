@@ -1,0 +1,17 @@
+<?php
+require __DIR__.'/../backend/bootstrap.php';
+admin();
+require __DIR__.'/../backend/form-options.php';
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    csrf();
+    $raw=$_POST['options']??null;
+    if(!is_string($raw)||strlen($raw)>2000000)fail('Invalid options.');
+    try{$decoded=json_decode($raw,true,512,JSON_THROW_ON_ERROR);}catch(JsonException $e){fail('Invalid options format.');}
+    $opts=validateFormOptions($decoded);
+    $q=db()->prepare('INSERT INTO registration_options(id,options_json) VALUES(1,?) ON DUPLICATE KEY UPDATE options_json=VALUES(options_json)');
+    $q->execute([json_encode($opts,JSON_THROW_ON_ERROR)]);
+    header('Location: options.php?saved=1',true,303);exit;
+}
+if($_SERVER['REQUEST_METHOD']!=='GET')fail('Method not allowed.',405);
+$opts=formOptions();
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Form Options | WeMoveGlobal</title><link rel="stylesheet" href="portal.css"><style>.option-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}.option-row input[type=text]{flex:1;min-width:120px}.city-block{border:1px solid #dce5ef;border-radius:8px;padding:16px;margin:12px 0}.city-block .areas{padding-left:15px}.savebar{position:sticky;bottom:0;background:white;border:1px solid #dce5ef;padding:15px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:2}</style></head><body><header><a class="brand" href="index.php">WeMove<span>Global</span></a><a class="btn outline" href="index.php">Back to dashboard</a></header><div class="shell"><aside><small>WORKSPACE</small><nav><a href="index.php">Dashboard</a><a href="index.php?view=applications">Applications</a><a href="index.php?view=reports">Reports</a><a href="index.php?view=settings">Settings</a><a class="active" href="options.php">Form Options</a></nav></aside><main><h1>Form Options</h1><p class="muted">Manage dropdown values and service locations. Changes apply to new submissions; historical applications are not modified.</p><?php if(isset($_GET['saved'])):?><div class="notice success">Options saved successfully.</div><?php endif;?><div class="notice">Confirm actual service coverage before public launch. Existing seed locations are illustrative. Removing a city also removes its associated area options.</div><form id="editor" method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="options" id="payload"><section class="card"><div class="head"><h2>Cities &amp; areas</h2><button type="button" id="add-city">+ Add city</button></div><div id="cities"></div></section><div class="grid2"><section class="card"><div class="head"><h2>Business categories</h2><button type="button" id="add-category">+ Add</button></div><div id="categories"></div></section><section class="card"><div class="head"><h2>Sales tax options</h2><button type="button" id="add-tax">+ Add</button></div><div id="taxes"></div></section></div><div class="savebar"><span id="message" role="status">Save to apply all changes.</span><button type="submit">Save options</button></div></form></main></div><script type="application/json" id="initial"><?=json_encode($opts,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR)?></script><script src="options.js"></script></body></html>
