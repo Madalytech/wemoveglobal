@@ -1,6 +1,7 @@
 <?php
 require __DIR__.'/../backend/bootstrap.php';
 require __DIR__.'/../backend/form-options.php';
+require __DIR__.'/../backend/notifications.php';
 $policy=registrationPolicy();
 $options=formOptions();
 $optionHash=optionsHash($options);
@@ -32,4 +33,15 @@ $ch=curl_init('https://www.google.com/recaptcha/api/siteverify');curl_setopt_arr
 if($http!==200||empty($captcha['success'])||($captcha['hostname']??'')!==$c['captcha_hostname'])fail('CAPTCHA verification failed.',403);
 function uploaded(string $name):array{$f=$_FILES[$name]??null;if(!is_array($f)||($f['error']??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($f['tmp_name'])||$f['size']>1048576||$f['size']<1)fail('Upload both CNIC images, maximum 1 MB each.');$mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);$info=@getimagesize($f['tmp_name']);if(!in_array($mime,['image/jpeg','image/png'],true)||!$info||$info['mime']!==$mime||$info[0]*$info[1]>12000000)fail('Invalid CNIC image.');$raw=file_get_contents($f['tmp_name']);if($raw===false)fail('Unable to read upload.');return [seal($raw),$mime];}
 [$front,$fm]=uploaded('front');[$back,$bm]=uploaded('back');
-$reference=bin2hex(random_bytes(16));$q=db()->prepare('INSERT INTO applications(reference,company,payload,cnic_front,cnic_back,front_mime,back_mime,policy_version,policy_hash) VALUES(?,?,?,?,?,?,?,?,?)');$q->execute([$reference,$data['company'],seal(json_encode($data,JSON_THROW_ON_ERROR)),$front,$back,$fm,$bm,$policy['policy_version'],$policy['policy_hash']]);respond(['ok'=>true,'reference'=>$reference,'test_mode'=>$policy['test_mode']],201);
+$reference=bin2hex(random_bytes(16));$p=db();$p->beginTransaction();
+try{
+$q=$p->prepare('INSERT INTO applications(reference,company,payload,cnic_front,cnic_back,front_mime,back_mime,policy_version,policy_hash) VALUES(?,?,?,?,?,?,?,?,?)');
+$q->execute([$reference,$data['company'],seal(json_encode($data,JSON_THROW_ON_ERROR)),$front,$back,$fm,$bm,$policy['policy_version'],$policy['policy_hash']]);
+$id=(int)$p->lastInsertId();
+if(!$policy['test_mode']){
+$body="A new e-commerce account application has been received.\nReference: ".$reference."\n\nReview the application securely: https://wemoveglobal.com.pk/admin/index.php?view=applications&id=".$id."\n\nIdentity documents and personal details are available only in the admin portal.\n";
+enqueueNotification($p,'application:'.$reference,'New E-commerce Account Application',$body);
+}
+$p->commit();
+}catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
+respond(['ok'=>true,'reference'=>$reference,'test_mode'=>$policy['test_mode']],201);
