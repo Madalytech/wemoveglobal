@@ -1,0 +1,26 @@
+<?php
+require __DIR__.'/../backend/bootstrap.php';
+if($_SERVER['REQUEST_METHOD']==='GET')respond(['ok'=>true,'enabled'=>registrationReady(),'csrf'=>$_SESSION['csrf'],'site_key'=>registrationReady()?$c['captcha_site_key']:'','policy_version'=>registrationReady()?$c['policy_version']:'','policy_hash'=>registrationReady()?$c['policy_hash']:'']);
+if($_SERVER['REQUEST_METHOD']!=='POST')fail('Method not allowed.',405);
+if(!registrationReady())fail('Registration is not open yet.',503);
+csrf();limit('registration',10,3600);
+if(!hash_equals($c['policy_hash'],(string)($_POST['policy_hash']??'')))fail('Agreement changed. Refresh and review again.',409);
+if(($_POST['terms']??'')!=='1'||($_POST['undertaking']??'')!=='1')fail('Both agreements must be accepted.');
+$required=['company','owner','category','ntn','city','pickup','billing','mobile','email','person','designation','cnic'];
+$optional=['tax','strn','area','companyphone','personphone'];
+$data=[];
+foreach(array_merge($required,$optional) as $field){$v=$_POST[$field]??'';if(!is_string($v))fail('Invalid field.');$v=trim($v);if(strlen($v)>500||(!strlen($v)&&in_array($field,$required,true)))fail('Check '.$field.'.');$data[$field]=$v;}
+if(strlen($data['company'])>200)fail('Company name is too long.');
+if(!in_array($data['category'],['Sole Proprietorship','Partnership','Private Limited','Limited Liability Corporation'],true))fail('Invalid business category.');
+if(!in_array($data['tax'],['','Registered','Non-Registered'],true))fail('Invalid tax status.');
+if($data['tax']==='Registered'&&$data['strn']==='')fail('STRN required.');
+if($data['tax']!=='Registered')$data['strn']='';
+if(!filter_var($data['email'],FILTER_VALIDATE_EMAIL))fail('Invalid email.');
+if(!preg_match('/^(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])$/D',$data['cnic']))fail('Invalid CNIC.');
+foreach(['mobile','companyphone','personphone'] as $f){if($data[$f]!==''&&!preg_match('/^[+0-9 ()-]{7,25}$/D',$data[$f]))fail('Invalid phone number.');}
+$token=$_POST['captcha_token']??'';if(!is_string($token)||$token===''||strlen($token)>4096)fail('CAPTCHA required.');
+$ch=curl_init('https://www.google.com/recaptcha/api/siteverify');curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>http_build_query(['secret'=>$c['captcha_secret'],'response'=>$token]),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_CONNECTTIMEOUT=>5]);$result=curl_exec($ch);$http=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);$captcha=is_string($result)?json_decode($result,true):null;
+if($http!==200||empty($captcha['success'])||($captcha['hostname']??'')!==$c['captcha_hostname'])fail('CAPTCHA verification failed.',403);
+function uploaded(string $name):array{$f=$_FILES[$name]??null;if(!is_array($f)||($f['error']??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($f['tmp_name'])||$f['size']>1048576||$f['size']<1)fail('Upload both CNIC images, maximum 1 MB each.');$mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);$info=@getimagesize($f['tmp_name']);if(!in_array($mime,['image/jpeg','image/png'],true)||!$info||$info['mime']!==$mime||$info[0]*$info[1]>12000000)fail('Invalid CNIC image.');$raw=file_get_contents($f['tmp_name']);if($raw===false)fail('Unable to read upload.');return [seal($raw),$mime];}
+[$front,$fm]=uploaded('front');[$back,$bm]=uploaded('back');
+$reference=bin2hex(random_bytes(16));$q=db()->prepare('INSERT INTO applications(reference,company,payload,cnic_front,cnic_back,front_mime,back_mime,policy_version,policy_hash) VALUES(?,?,?,?,?,?,?,?,?)');$q->execute([$reference,$data['company'],seal(json_encode($data,JSON_THROW_ON_ERROR)),$front,$back,$fm,$bm,$c['policy_version'],$c['policy_hash']]);respond(['ok'=>true,'reference'=>$reference],201);
