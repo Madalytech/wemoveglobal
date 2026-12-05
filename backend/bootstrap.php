@@ -24,6 +24,19 @@ function csrf():void{if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION
 function seal(string $v):string{global $key;$n=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);return $n.sodium_crypto_secretbox($v,$n,$key);}
 function unseal(string $v):string{global $key;$n=SODIUM_CRYPTO_SECRETBOX_NONCEBYTES;$p=sodium_crypto_secretbox_open(substr($v,$n),substr($v,0,$n),$key);if($p===false)throw new RuntimeException('Integrity check failed');return $p;}
 function limit(string $kind,int $max,int $seconds):void{global $key;$now=time();$bucket=hash_hmac('sha256',$kind.'|'.($_SERVER['REMOTE_ADDR']??'unknown').'|'.intdiv($now,$seconds),$key);$p=db();$q=$p->prepare('INSERT INTO rate_limits(bucket,hits,expires_at) VALUES(?,1,?) ON DUPLICATE KEY UPDATE hits=hits+1');$q->execute([$bucket,$now+$seconds]);$q=$p->prepare('SELECT hits FROM rate_limits WHERE bucket=?');$q->execute([$bucket]);if((int)$q->fetchColumn()>$max)fail('Too many attempts. Try again later.',429);}
-function registrationReady():bool{global $c;$hash=hash_file('sha256',dirname(__DIR__).'/account-opening.html');return ($c['registration_enabled']??false)===true && !empty($c['policy_version']) && !empty($c['captcha_secret']) && !empty($c['captcha_site_key']) && !empty($c['captcha_hostname']) && hash_equals((string)($c['policy_hash']??''),$hash);}
+function registrationPolicy():array{
+    global $c;
+    $hash=hash_file('sha256',dirname(__DIR__).'/account-opening.html');
+    $disabled=['enabled'=>false,'test_mode'=>false,'policy_version'=>'','policy_hash'=>''];
+    if(!is_string($hash)||empty($c['captcha_secret'])||empty($c['captcha_site_key'])||empty($c['captcha_hostname']))return $disabled;
+    if(($c['registration_test_enabled']??false)===true){
+        if(($c['registration_enabled']??false)!==false || empty($_SESSION['admin']) || time()-(int)($_SESSION['last_seen']??0)>1800)return $disabled;
+        return ['enabled'=>true,'test_mode'=>true,'policy_version'=>'TEST-ONLY-v1','policy_hash'=>$hash];
+    }
+    $version=$c['policy_version']??'';
+    if(($c['registration_enabled']??false)!==true||!is_string($version)||$version===''||str_starts_with(strtoupper($version),'TEST-')||!hash_equals((string)($c['policy_hash']??''),$hash))return $disabled;
+    return ['enabled'=>true,'test_mode'=>false,'policy_version'=>$version,'policy_hash'=>$hash];
+}
+function registrationReady():bool{return registrationPolicy()['enabled'];}
 function admin():void{if(empty($_SESSION['admin'])||time()-(int)($_SESSION['last_seen']??0)>1800){unset($_SESSION['admin']);fail('Authentication required.',401);}$_SESSION['last_seen']=time();}
 function h(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
