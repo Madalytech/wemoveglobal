@@ -1,10 +1,14 @@
 <?php
 require __DIR__.'/../backend/bootstrap.php';
+require __DIR__.'/../backend/form-options.php';
 $policy=registrationPolicy();
-if($_SERVER['REQUEST_METHOD']==='GET')respond(['ok'=>true,'csrf'=>$_SESSION['csrf'],'site_key'=>$policy['enabled']?$c['captcha_site_key']:'']+$policy);
+$options=formOptions();
+$optionHash=optionsHash($options);
+if($_SERVER['REQUEST_METHOD']==='GET')respond(['ok'=>true,'csrf'=>$_SESSION['csrf'],'site_key'=>$policy['enabled']?$c['captcha_site_key']:'','options'=>$options,'options_hash'=>$optionHash]+$policy);
 if($_SERVER['REQUEST_METHOD']!=='POST')fail('Method not allowed.',405);
 if(!$policy['enabled'])fail('Registration is not open yet.',503);
 csrf();limit('registration',10,3600);
+if(!is_string($_POST['options_hash']??null)||!hash_equals($optionHash,$_POST['options_hash']))fail('Form options changed. Refresh and retry.',409);
 if(!is_string($_POST['policy_hash']??null)||!hash_equals($policy['policy_hash'],$_POST['policy_hash']))fail('Agreement changed. Refresh and review again.',409);
 if(($_POST['terms']??'')!=='1'||($_POST['undertaking']??'')!=='1')fail('Both agreements must be accepted.');
 $required=['company','owner','category','ntn','city','pickup','billing','mobile','email','person','designation','cnic'];
@@ -13,10 +17,13 @@ $data=[];
 foreach(array_merge($required,$optional) as $field){$v=$_POST[$field]??'';if(!is_string($v))fail('Invalid field.');$v=trim($v);if(strlen($v)>500||(!strlen($v)&&in_array($field,$required,true)))fail('Check '.$field.'.');$data[$field]=$v;}
 if($policy['test_mode']&&!str_starts_with($data['company'],'TEST - '))fail('Test applications must use a fictional company name beginning TEST - .');
 if(strlen($data['company'])>200)fail('Company name is too long.');
-if(!in_array($data['category'],['Sole Proprietorship','Partnership','Private Limited','Limited Liability Corporation'],true))fail('Invalid business category.');
-if(!in_array($data['tax'],['','Registered','Non-Registered'],true))fail('Invalid tax status.');
-if($data['tax']==='Registered'&&$data['strn']==='')fail('STRN required.');
-if($data['tax']!=='Registered')$data['strn']='';
+if(!in_array($data['category'],$options['categories'],true))fail('Invalid business category.');
+if(!array_key_exists($data['city'],$options['cities']))fail('Select a listed city.');
+if($data['area']!==''&&!in_array($data['area'],$options['cities'][$data['city']],true))fail('Select a listed area or leave it blank.');
+$taxRule=null;foreach($options['taxes'] as $tax){if($tax['label']===$data['tax'])$taxRule=$tax;}
+if($data['tax']!==''&&$taxRule===null)fail('Invalid tax status.');
+if(!empty($taxRule['strn'])&&$data['strn']==='')fail('STRN required.');
+if(empty($taxRule['strn']))$data['strn']='';
 if(!filter_var($data['email'],FILTER_VALIDATE_EMAIL))fail('Invalid email.');
 if(!preg_match('/^(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])$/D',$data['cnic']))fail('Invalid CNIC.');
 foreach(['mobile','companyphone','personphone'] as $f){if($data[$f]!==''&&!preg_match('/^[+0-9 ()-]{7,25}$/D',$data[$f]))fail('Invalid phone number.');}
